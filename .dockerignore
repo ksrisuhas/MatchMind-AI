@@ -1,0 +1,13 @@
+.git
+.github
+.env*
+**/.env*
+**/secrets.toml
+**/__pycache__
+*.pyc
+.venv
+.ruff_cache
+.coverage*
+.pytest_cache
+docs
+tests

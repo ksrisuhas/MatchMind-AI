@@ -1,898 +1,253 @@
+"""Streamlit entry point. Launch from the repository root."""
+
+import importlib.util
+import logging
+from html import escape
+
 import streamlit as st
-import sys
-import os
+from pydantic import ValidationError
 
-# Add project root to sys.path
-sys.path.append(
-    os.path.abspath(
-        os.path.join(os.path.dirname(__file__), "..")
-    )
-)
-
+from api.cricbuzz_client import CricbuzzClient, DataError
+from config.agents_config import OBJECTIVES, ROLES
+from config.settings import ROOT, Settings
+from core.analytics import balls, batting, bowling, display, rate, score
 from core.matchmind_engine import MatchMindEngine
-from api.cricbuzz_client import CricbuzzClient
+from orchestrator.execution import model_ready
+from services.demo_service import samples
+from services.report_service import markdown
+from ui.charts import COLORS, comparison
+
+st.set_page_config(page_title="MatchMind AI · Cricket analytics", layout="wide", page_icon="🏏")
+st.html("<style>" + (ROOT / "ui/styles.css").read_text() + "</style>")
 
 
-# ============================================================
-# PAGE CONFIGURATION
-# ============================================================
-
-st.set_page_config(
-    page_title="MatchMind AI",
-    page_icon="🏏",
-    layout="wide",
-    initial_sidebar_state="collapsed"
-)
-
-
-# ============================================================
-# CUSTOM UI STYLING
-# ============================================================
-
-st.markdown(
-    """
-    <style>
-
-    /* Main page */
-    .main {
-        padding-top: 1rem;
-    }
-
-    /* Hero title */
-    .hero-title {
-        font-size: 3rem;
-        font-weight: 800;
-        margin-bottom: 0.2rem;
-    }
-
-    .hero-subtitle {
-        font-size: 1.25rem;
-        color: #a9adb7;
-        margin-bottom: 1.5rem;
-    }
-
-    /* Section titles */
-    .section-title {
-        font-size: 1.65rem;
-        font-weight: 700;
-        margin-top: 1rem;
-        margin-bottom: 1rem;
-    }
-
-    /* Information cards */
-    .info-card {
-        background: #171920;
-        border: 1px solid #30333d;
-        border-radius: 12px;
-        padding: 18px;
-        min-height: 105px;
-    }
-
-    .info-label {
-        color: #9da1ad;
-        font-size: 0.85rem;
-        margin-bottom: 6px;
-    }
-
-    .info-value {
-        font-size: 1.05rem;
-        font-weight: 600;
-    }
-
-    /* Agent status */
-    .agent-card {
-        background: #171920;
-        border: 1px solid #30333d;
-        border-radius: 10px;
-        padding: 14px 16px;
-        margin-bottom: 10px;
-    }
-
-    .agent-success {
-        color: #4ade80;
-        font-weight: 600;
-    }
-
-    /* Recommendation box */
-    .recommendation-box {
-        background: #171920;
-        border-left: 4px solid #ff4b4b;
-        padding: 16px 18px;
-        border-radius: 8px;
-        margin-top: 10px;
-    }
-
-    /* Small muted text */
-    .muted {
-        color: #9da1ad;
-    }
-
-    /* Divider */
-    hr {
-        border-color: #30333d;
-    }
-
-    </style>
-    """,
-    unsafe_allow_html=True
-)
+def selector(settings):
+    with st.sidebar:
+        st.html('<div class="brand"><span class="mark">▮▮▮</span>MatchMind <em>AI</em></div>')
+        modes = {"demo": "Demo", "local": "Local AI", "live": "Live AI"}
+        mode = st.selectbox(
+            "Workspace", list(modes), index=list(modes).index(settings.mode), format_func=modes.get
+        )
+        settings.mode = mode
+        if mode == "live":
+            category = st.selectbox("Match category", ["recent", "live", "upcoming"])
+            if st.button("Refresh matches"):
+                st.session_state.pop("matches", None)
+                st.session_state.pop("live_card", None)
+                st.session_state.pop("analysis", None)
+            client = CricbuzzClient(settings)
+            cache = st.session_state.setdefault("matches", {})
+            if category not in cache:
+                cache[category] = client.matches(category)
+            options = cache[category]
+            if not options:
+                st.info("No matches in this category.")
+                st.stop()
+            mid = st.selectbox("Fixture", list(options), format_func=options.get)
+            if category == "upcoming":
+                st.info("Analysis opens once a scorecard is available.")
+                st.stop()
+            if st.session_state.get("live_card", (None,))[0] != mid:
+                st.session_state.live_card = (mid, client.match(mid))
+            match = st.session_state.live_card[1]
+        else:
+            fixtures = samples()
+            mid = st.selectbox(
+                "Fixture",
+                list(fixtures),
+                format_func=lambda i: " vs ".join(team.split()[-1] for team in fixtures[i].teams),
+            )
+            match = fixtures[mid]
+        st.divider()
+        st.subheader("Analysis")
+        objectives = list(OBJECTIVES) + (["Custom"] if mode != "demo" else [])
+        objective = st.selectbox("Focus", objectives)
+        question = st.text_area("Question", max_chars=400) if objective == "Custom" else ""
+        if objective in OBJECTIVES:
+            st.caption(" · ".join(OBJECTIVES[objective]))
+        ready = mode == "demo" or importlib.util.find_spec("crewai") is not None
+        if not ready:
+            st.warning("Install requirements-ai.txt and run Ollama to use this mode.")
+        if ready and mode != "demo":
+            ready = model_ready(settings)
+            if not ready:
+                st.warning("Ollama or the selected model is unavailable.")
+                st.button("Recheck model")
+            else:
+                st.caption("Ollama model available")
+        run = st.button(
+            "Analyze match",
+            type="primary",
+            width="stretch",
+            disabled=not match.innings
+            or not ready
+            or (objective == "Custom" and not question.strip()),
+        )
+        st.divider()
+        if mode == "demo":
+            st.caption(
+                "Synthetic fixtures and simulated advice. Statistics are calculated from the scorecard."
+            )
+        else:
+            st.caption(
+                ("Cricbuzz data" if mode == "live" else "Synthetic fixture")
+                + " · "
+                + settings.ollama_model
+            )
+        with st.expander("System details"):
+            st.write("Scorecard → Python analytics → specialists → report")
+            for role, description in ROLES.items():
+                st.caption(f"{role} · {description}")
+            st.caption(
+                f"Worker limit {settings.max_workers} · timeout {settings.agent_timeout_seconds}s"
+            )
+    return match, objective, question, run
 
 
-# ============================================================
-# HELPER FUNCTIONS
-# ============================================================
-
-def extract_matches(data):
-    """
-    Convert Cricbuzz's nested match response into a simple
-    list of match dictionaries for the UI.
-    """
-
-    matches = []
-
-    for type_match in data.get("typeMatches", []):
-
-        for series_match in type_match.get("seriesMatches", []):
-
-            series_wrapper = series_match.get(
-                "seriesAdWrapper",
-                {}
+def overview(match):
+    st.html(
+        '<div class="kicker">'
+        + escape(match.series)
+        + " &nbsp; / &nbsp; "
+        + escape(match.format)
+        + "</div>"
+    )
+    st.title(" vs ".join(match.teams))
+    st.caption(f"{match.venue}   ·   {match.date}   ·   {match.status}")
+    for start in range(0, len(match.innings), 2):
+        for index, (col, inn) in enumerate(
+            zip(st.columns(2), match.innings[start : start + 2], strict=False), start
+        ):
+            rr = rate(inn.runs, balls(inn.overs), 6)
+            team = inn.team or f"Innings {index + 1}"
+            col.html(
+                f'<div class="score" style="--accent:{COLORS[index % 4]}"><small>{escape(team)}</small>'
+                f"<b>{score(inn)}</b><span>{display(inn.overs)} overs &nbsp; · &nbsp; Run rate {display(rr)}</span></div>"
             )
 
-            series_name = series_wrapper.get(
-                "seriesName",
-                "Cricket Match"
+
+def metrics(match):
+    for col, metric in zip(st.columns(2), ["Runs", "Wickets"], strict=True):
+        with col.container(border=True):
+            st.subheader("Leading batters" if metric == "Runs" else "Leading bowlers")
+            if metric == "Runs":
+                metric = (
+                    st.radio(
+                        "Batting metric",
+                        ["Runs", "Team %"],
+                        horizontal=True,
+                        label_visibility="collapsed",
+                    )
+                    or "Runs"
+                )
+            else:
+                metric = (
+                    st.radio(
+                        "Bowling metric",
+                        ["Wickets", "Economy"],
+                        horizontal=True,
+                        label_visibility="collapsed",
+                    )
+                    or "Wickets"
+                )
+            st.caption(
+                "Colors show the innings in which each player "
+                + ("batted." if metric in {"Runs", "Team %"} else "bowled.")
+            )
+            fig = comparison(match, metric)
+            if fig is not None:
+                st.plotly_chart(fig, theme=None, config={"displayModeBar": False})
+            else:
+                st.info(f"No {metric.lower()} recorded.")
+
+
+def scorecard(match):
+    for i, inn in enumerate(match.innings, 1):
+        st.subheader(f"{i} · {inn.team or 'Innings'}   {score(inn)}")
+        for title, rows in [("Batting", batting(inn)), ("Bowling", bowling(inn))]:
+            if rows:
+                st.caption(title)
+                st.dataframe(rows, hide_index=True, width="stretch")
+        if inn.extras:
+            st.caption(
+                "Extras · " + ", ".join(f"{key} {value}" for key, value in inn.extras.items())
             )
 
-            for match in series_wrapper.get("matches", []):
 
-                match_info = match.get(
-                    "matchInfo",
-                    {}
-                )
-
-                team1 = match_info.get(
-                    "team1",
-                    {}
-                )
-
-                team2 = match_info.get(
-                    "team2",
-                    {}
-                )
-
-                match_id = match_info.get(
-                    "matchId"
-                )
-
-                if not match_id:
-                    continue
-
-                matches.append(
-                    {
-                        "match_id": match_id,
-
-                        "team1": team1.get(
-                            "teamName",
-                            "Team 1"
-                        ),
-
-                        "team2": team2.get(
-                            "teamName",
-                            "Team 2"
-                        ),
-
-                        "team1_short": team1.get(
-                            "teamSName",
-                            ""
-                        ),
-
-                        "team2_short": team2.get(
-                            "teamSName",
-                            ""
-                        ),
-
-                        "match_desc": match_info.get(
-                            "matchDesc",
-                            ""
-                        ),
-
-                        "format": match_info.get(
-                            "matchFormat",
-                            ""
-                        ),
-
-                        "series": series_name,
-
-                        "state": match_info.get(
-                            "state",
-                            ""
-                        ),
-
-                        "status": match_info.get(
-                            "status",
-                            ""
-                        ),
-
-                        "venue": match_info.get(
-                            "venueInfo",
-                            {}
-                        ).get(
-                            "ground",
-                            ""
-                        )
-                    }
-                )
-
-    return matches
-
-
-@st.cache_data(ttl=300)
-def fetch_matches(category):
-    """
-    Fetch matches from Cricbuzz.
-
-    Cached for 5 minutes to avoid repeated API calls
-    whenever Streamlit reruns the application.
-    """
-
-    client = CricbuzzClient()
-
-    data = client.get_matches(category)
-
-    return extract_matches(data)
-
-
-def format_match(match):
-    """
-    Create a clean label for the match selector.
-    """
-
-    return (
-        f"{match['team1']} vs {match['team2']} "
-        f"— {match['match_desc']} "
-        f"({match['format']})"
+def results(report):
+    if not report:
+        st.info("Choose a focus in the sidebar and select Analyze match.")
+        return
+    st.subheader("Match report")
+    st.caption(f"{report.plan_note} · {report.status.capitalize()} · {report.objective}")
+    if report.status != "complete":
+        st.warning("Some analysis is unavailable. Review the individual results below.")
+    if report.mode == "demo":
+        st.info("Simulated analysis using synthetic match data.")
+    for row in reversed(report.results):
+        with st.expander(
+            f"{row.agent}   ·   {row.status}   ·   {row.seconds:.2f}s",
+            expanded=row.agent == "Report",
+        ):
+            if row.insight:
+                st.write(row.insight.advice)
+                for key in row.insight.references:
+                    st.caption(f"{key}   {report.facts[key]}")
+            else:
+                st.warning(row.note)
+    st.caption("A single scorecard cannot establish fitness, availability or long-term form.")
+    left, right = st.columns(2)
+    prefix = f"matchmind-{report.match.match_id}"
+    left.download_button(
+        "Download Markdown", markdown(report), prefix + ".md", "text/markdown", on_click="ignore"
+    )
+    right.download_button(
+        "Download JSON",
+        report.model_dump_json(indent=2),
+        prefix + ".json",
+        "application/json",
+        on_click="ignore",
     )
 
-
-# ============================================================
-# MAIN APPLICATION
-# ============================================================
 
 def main():
-
-    # --------------------------------------------------------
-    # HERO SECTION
-    # --------------------------------------------------------
-
-    st.markdown(
-        '<div class="hero-title">MatchMind AI</div>',
-        unsafe_allow_html=True
-    )
-
-    st.markdown(
-        '<div class="hero-subtitle">'
-        'Multi-Agent Cricket Intelligence Platform'
-        '</div>',
-        unsafe_allow_html=True
-    )
-
-    st.markdown("---")
-
-
-    # --------------------------------------------------------
-    # MATCH SELECTION
-    # --------------------------------------------------------
-
-    st.markdown(
-        '<div class="section-title">🏏 Select Match</div>',
-        unsafe_allow_html=True
-    )
-
-    col1, col2 = st.columns(
-        [1, 2],
-        gap="large"
-    )
-
-    with col1:
-
-        category = st.selectbox(
-            "Match Category",
-            [
-                "Recent Matches",
-                "Live Matches",
-                "Upcoming Matches"
-            ]
-        )
-
-    category_map = {
-        "Recent Matches": "recent",
-        "Live Matches": "live",
-        "Upcoming Matches": "upcoming"
-    }
-
-    api_category = category_map[category]
-
-
-    # --------------------------------------------------------
-    # FETCH MATCHES
-    # --------------------------------------------------------
-
     try:
-
-        with st.spinner(
-            f"Loading {category.lower()}..."
-        ):
-
-            matches = fetch_matches(
-                api_category
-            )
-
-    except Exception as e:
-
-        st.error(
-            f"Unable to fetch matches: {str(e)}"
-        )
-
+        settings = Settings.load()
+        logging.basicConfig(level=settings.log_level)
+        match, objective, question, run = selector(settings)
+    except ValidationError:
+        st.error("Invalid environment settings. Compare .env with .env.example.")
         return
-
-
-    if not matches:
-
-        st.warning(
-            "No matches are currently available."
-        )
-
+    except (DataError, ValueError) as exc:
+        st.error(str(exc))
         return
-
-
-    # --------------------------------------------------------
-    # MATCH OPTIONS
-    # --------------------------------------------------------
-
-    match_options = [
-        format_match(match)
-        for match in matches
-    ]
-
-    with col2:
-
-        selected_label = st.selectbox(
-            "Select Match",
-            match_options
-        )
-
-
-    selected_index = match_options.index(
-        selected_label
-    )
-
-    selected_match = matches[
-        selected_index
-    ]
-
-
-    # --------------------------------------------------------
-    # MATCH DETAILS
-    # --------------------------------------------------------
-
-    st.markdown("---")
-
-    st.markdown(
-        '<div class="section-title">📋 Match Details</div>',
-        unsafe_allow_html=True
-    )
-
-    detail_col1, detail_col2, detail_col3 = st.columns(
-        3,
-        gap="medium"
-    )
-
-
-    with detail_col1:
-
-        st.markdown(
-            f"""
-            <div class="info-card">
-                <div class="info-label">TEAMS</div>
-                <div class="info-value">
-                    {selected_match['team1']}
-                    <br>
-                    vs
-                    <br>
-                    {selected_match['team2']}
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True
-        )
-
-
-    with detail_col2:
-
-        st.markdown(
-            f"""
-            <div class="info-card">
-                <div class="info-label">FORMAT</div>
-                <div class="info-value">
-                    {selected_match['format']}
-                </div>
-                <div class="muted">
-                    {selected_match['match_desc']}
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True
-        )
-
-
-    with detail_col3:
-
-        st.markdown(
-            f"""
-            <div class="info-card">
-                <div class="info-label">STATUS</div>
-                <div class="info-value">
-                    {selected_match['state']}
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True
-        )
-
-
-    st.markdown("")
-
-
-    if selected_match["series"]:
-
-        st.markdown(
-            f"""
-            <div class="info-card">
-                <div class="info-label">SERIES</div>
-                <div class="info-value">
-                    {selected_match['series']}
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True
-        )
-
-
-    if selected_match["venue"]:
-
-        st.markdown(
-            f"""
-            <div class="info-card">
-                <div class="info-label">VENUE</div>
-                <div class="info-value">
-                    {selected_match['venue']}
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True
-        )
-
-
-    # --------------------------------------------------------
-    # ANALYZE BUTTON
-    # --------------------------------------------------------
-
-    st.markdown("")
-
-    analyze_btn = st.button(
-        "🔍 Analyze Match",
-        type="primary",
-        use_container_width=False
-    )
-
-
-    if not analyze_btn:
+    overview(match)
+    if not match.innings:
+        st.info("No innings available yet.")
         return
+    key = (settings.mode, match.model_dump_json(), objective, question)
+    if run:
+        bar = st.progress(0, text="Preparing analysis…")
+
+        def progress(row, n, total):
+            bar.progress(n / total, text=f"{row.agent} · {row.status}")
+
+        report = MatchMindEngine(settings).analyze(match, objective, question, progress)
+        st.session_state.analysis = (key, report)
+        bar.empty()
+    previous, report = st.session_state.get("analysis", (None, None))
+    if previous != key:
+        report = None
+    if report:
+        st.caption("Analysis available in Match report · " + report.status)
+    charts, table, analysis = st.tabs(["Overview", "Scorecard", "Match report"])
+    with charts:
+        metrics(match)
+    with table:
+        scorecard(match)
+    with analysis:
+        results(report)
 
-
-    # --------------------------------------------------------
-    # UPCOMING MATCH PROTECTION
-    # --------------------------------------------------------
-
-    if api_category == "upcoming":
-
-        st.warning(
-            "Upcoming matches cannot be analyzed yet. "
-            "Please select a live or recent completed match."
-        )
-
-        return
-
-
-    match_id = selected_match["match_id"]
-
-
-    st.markdown("---")
-
-
-    # --------------------------------------------------------
-    # INITIALIZE ENGINE
-    # --------------------------------------------------------
-
-    with st.spinner(
-        "Initializing MatchMind AI Engine..."
-    ):
-
-        engine = MatchMindEngine()
-
-
-    # --------------------------------------------------------
-    # PROCESS MATCH
-    # --------------------------------------------------------
-
-    with st.spinner(
-        "Fetching scorecard, parsing match data, "
-        "and running specialist agents "
-        "(this may take a few minutes)..."
-    ):
-
-        result = engine.process_match(
-            int(match_id)
-        )
-
-
-    # --------------------------------------------------------
-    # HANDLE FAILURE
-    # --------------------------------------------------------
-
-    if not result.get("success"):
-
-        st.error(
-            f"Execution Failed: "
-            f"{result.get('error')}"
-        )
-
-        return
-
-
-    # --------------------------------------------------------
-    # SUCCESS
-    # --------------------------------------------------------
-
-    st.success(
-        "Match analysis completed successfully!"
-    )
-
-    match_context = result[
-        "match_context"
-    ]
-
-
-    # ========================================================
-    # MATCH OVERVIEW
-    # ========================================================
-
-    st.markdown(
-        '<div class="section-title">📊 Match Overview</div>',
-        unsafe_allow_html=True
-    )
-
-    overview_col1, overview_col2, overview_col3, overview_col4 = st.columns(
-        4,
-        gap="medium"
-    )
-
-
-    with overview_col1:
-
-        st.metric(
-            "Teams",
-            f"{match_context.team} vs "
-            f"{match_context.opponent}"
-        )
-
-
-    with overview_col2:
-
-        st.metric(
-            "Format",
-            match_context.format
-        )
-
-
-    with overview_col3:
-
-        st.metric(
-            "Venue",
-            match_context.venue
-        )
-
-
-    with overview_col4:
-
-        st.metric(
-            "Match Date",
-            str(match_context.match_date)
-        )
-
-
-    # ========================================================
-    # SCORECARD
-    # ========================================================
-
-    with st.expander(
-        "📋 View Scorecard",
-        expanded=False
-    ):
-
-        innings_list = (
-            match_context.scorecard.get(
-                "innings",
-                []
-            )
-        )
-
-
-        if not innings_list:
-
-            st.info(
-                "No scorecard data available."
-            )
-
-
-        for i, innings in enumerate(
-            innings_list
-        ):
-
-            total = innings.get(
-                "total",
-                {}
-            )
-
-            runs = total.get(
-                "runs",
-                "?"
-            )
-
-            wickets = total.get(
-                "wickets",
-                "?"
-            )
-
-            overs = total.get(
-                "overs",
-                "?"
-            )
-
-            run_rate = total.get(
-                "run_rate",
-                "?"
-            )
-
-
-            st.markdown(
-                f"### Innings {i + 1}"
-            )
-
-
-            score_col1, score_col2, score_col3, score_col4 = st.columns(
-                4
-            )
-
-
-            with score_col1:
-
-                st.metric(
-                    "Score",
-                    f"{runs}/{wickets}"
-                )
-
-
-            with score_col2:
-
-                st.metric(
-                    "Overs",
-                    str(overs)
-                )
-
-
-            with score_col3:
-
-                st.metric(
-                    "Run Rate",
-                    str(run_rate)
-                )
-
-
-            with score_col4:
-
-                batting_count = len(
-                    [
-                        b
-                        for b in innings.get(
-                            "batting",
-                            []
-                        )
-                        if b.get("name")
-                    ]
-                )
-
-                st.metric(
-                    "Batters",
-                    batting_count
-                )
-
-
-            batting = [
-                b
-                for b in innings.get(
-                    "batting",
-                    []
-                )
-                if b.get("name")
-            ]
-
-
-            if batting:
-
-                st.markdown("#### 🏏 Batting")
-
-                st.dataframe(
-                    batting,
-                    hide_index=True,
-                    width="stretch"
-                )
-
-
-            bowling = [
-                b
-                for b in innings.get(
-                    "bowling",
-                    []
-                )
-                if b.get("name")
-            ]
-
-
-            if bowling:
-
-                st.markdown("#### 🎯 Bowling")
-
-                st.dataframe(
-                    bowling,
-                    hide_index=True,
-                    width="stretch"
-                )
-
-
-            if i < len(innings_list) - 1:
-
-                st.markdown("---")
-
-
-    # ========================================================
-    # AGENT EXECUTION STATUS
-    # ========================================================
-
-    with st.expander(
-        "🤖 View Agent Execution Status",
-        expanded=False
-    ):
-
-        selected_agents = [
-            agent["agent"]
-            for agent in result[
-                "selected_agents"
-            ]
-        ]
-
-
-        st.write(
-            "**Selected Specialist Agents:**"
-        )
-
-
-        agent_columns = st.columns(
-            3,
-            gap="medium"
-        )
-
-
-        specialist_results = [
-            res
-            for res in result[
-                "agent_results"
-            ]
-            if res["agent"]
-            != "Report Generator Agent"
-        ]
-
-
-        for index, res in enumerate(
-            specialist_results
-        ):
-
-            with agent_columns[
-                index % 3
-            ]:
-
-                st.markdown(
-                    f"""
-                    <div class="agent-card">
-                        <div class="agent-success">
-                            ✅ {res['agent']}
-                        </div>
-                        <div class="muted">
-                            Analysis completed
-                        </div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True
-                )
-
-
-        st.caption(
-            " | ".join(selected_agents)
-        )
-
-
-    # ========================================================
-    # FINAL REPORT
-    # ========================================================
-
-    st.markdown("---")
-
-    st.markdown(
-        '<div class="section-title">'
-        '🧠 Final MatchMind AI Report'
-        '</div>',
-        unsafe_allow_html=True
-    )
-
-
-    final_report = result.get(
-        "final_report",
-        ""
-    )
-
-
-    if not final_report:
-
-        st.warning(
-            "The final report was not generated."
-        )
-
-    elif final_report.startswith(
-        "[TIMEOUT]"
-    ):
-
-        st.warning(
-            final_report
-        )
-
-        st.info(
-            "The specialist agent analyses are still "
-            "available above."
-        )
-
-    else:
-
-        st.markdown(
-            final_report
-        )
-
-
-    # --------------------------------------------------------
-    # FOOTER
-    # --------------------------------------------------------
-
-    st.markdown("---")
-
-    st.caption(
-        "MatchMind AI • Multi-Agent Cricket Intelligence "
-        "Platform"
-    )
-
-
-# ============================================================
-# ENTRY POINT
-# ============================================================
 
 if __name__ == "__main__":
     main()

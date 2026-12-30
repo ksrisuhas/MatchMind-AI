@@ -1,83 +1,71 @@
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
-from config.settings import RAPIDAPI_KEY
+from api.cricbuzz_parser import listings, parse_match
+
+
+class DataError(RuntimeError):
+    """Safe for display to the user."""
 
 
 class CricbuzzClient:
-    """
-    External API client for Cricbuzz data through RapidAPI.
-    """
+    HOST = "cricbuzz-cricket.p.rapidapi.com"
 
-    BASE_URL = "https://cricbuzz-cricket.p.rapidapi.com"
+    def __init__(self, settings, session=None):
+        key = settings.rapidapi_key.get_secret_value()
+        if not key.strip():
+            raise DataError("Set RAPIDAPI_KEY in .env or switch to Demo.")
+        self.timeout = settings.api_timeout_seconds
+        self.headers = {"X-RapidAPI-Host": self.HOST, "X-RapidAPI-Key": key}
+        self.session = session or requests.Session()
+        self.session.mount(
+            "https://",
+            HTTPAdapter(
+                max_retries=Retry(
+                    total=2,
+                    backoff_factor=0.4,
+                    allowed_methods={"GET"},
+                    status_forcelist=[502, 503, 504],
+                    respect_retry_after_header=False,
+                    raise_on_status=False,
+                )
+            ),
+        )
 
-    HEADERS = {
-        "X-RapidAPI-Host": "cricbuzz-cricket.p.rapidapi.com",
-        "Content-Type": "application/json"
-    }
-
-    def __init__(self):
-        self.headers = {
-            **self.HEADERS,
-            "X-RapidAPI-Key": RAPIDAPI_KEY
-        }
-
-    def get_matches(self, category="recent"):
-        """
-        Fetch available cricket matches.
-
-        category:
-            - live
-            - recent
-            - upcoming
-        """
-
-        if category not in ["live", "recent", "upcoming"]:
-            raise ValueError(
-                "Invalid category. Use live, recent, or upcoming."
+    def _get(self, path):
+        try:
+            response = self.session.get(
+                f"https://{self.HOST}/{path}",
+                headers=self.headers,
+                timeout=self.timeout,
+                allow_redirects=False,
             )
+            if response.status_code in {401, 403}:
+                raise DataError("Check the RapidAPI key and cricket subscription.")
+            if response.status_code == 429:
+                raise DataError("RapidAPI quota reached. Try again later or use Demo.")
+            if response.status_code != 200:
+                raise DataError(f"Cricket service returned HTTP {response.status_code}.")
+            data = response.json()
+            if not isinstance(data, dict):
+                raise ValueError
+            return data
+        except (requests.RequestException, ValueError) as error:
+            raise DataError(
+                "Could not read cricket data. Check the connection and retry."
+            ) from error
 
-        url = f"{self.BASE_URL}/matches/v1/{category}"
+    def matches(self, category):
+        if category not in {"recent", "live", "upcoming"}:
+            raise ValueError("Unknown match category")
+        try:
+            return listings(self._get(f"matches/v1/{category}"))
+        except (TypeError, AttributeError) as error:
+            raise DataError("Unexpected match list format.") from error
 
-        response = requests.get(
-            url,
-            headers=self.headers,
-            timeout=15
-        )
-
-        response.raise_for_status()
-
-        return response.json()
-
-    def get_scorecard(self, match_id):
-        """
-        Fetch scorecard information for a cricket match.
-        """
-
-        url = f"{self.BASE_URL}/mcenter/v1/{match_id}/hscard"
-
-        response = requests.get(
-            url,
-            headers=self.headers,
-            timeout=15
-        )
-
-        response.raise_for_status()
-
-        return response.json()
-
-    def get_match_info(self, match_id):
-        """
-        Fetch detailed match information from Cricbuzz.
-        """
-
-        url = f"{self.BASE_URL}/mcenter/v1/{match_id}"
-
-        response = requests.get(
-            url,
-            headers=self.headers,
-            timeout=15
-        )
-
-        response.raise_for_status()
-
-        return response.json()
+    def match(self, match_id):
+        if not str(match_id).isdecimal() or int(match_id) < 1:
+            raise ValueError("Invalid match ID")
+        path = f"mcenter/v1/{match_id}"
+        return parse_match(self._get(path), self._get(path + "/hscard"), match_id)
