@@ -5,3 +5,13 @@ __pycache__/
 # Claude local configuration
 .claude/
 
+.env.*
+!.env.example
+.streamlit/secrets.toml
+.coverage*
+htmlcov/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/

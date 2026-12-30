@@ -1,0 +1,323 @@
+{
+  "match": {
+    "match_id": 102,
+    "teams": [
+      "Valley Foxes",
+      "City Strikers"
+    ],
+    "venue": "Lake Ground, Hyderabad",
+    "date": "02 Jun 2026",
+    "format": "T20",
+    "series": "Coastal Cup",
+    "status": "City Strikers won by 5 wickets",
+    "innings": [
+      {
+        "team": "Valley Foxes",
+        "runs": 148,
+        "wickets": 5,
+        "overs": "20",
+        "batting": [
+          {
+            "name": "Maya Das",
+            "runs": 16,
+            "balls": 17,
+            "fours": 1,
+            "sixes": 0,
+            "out": "out"
+          },
+          {
+            "name": "Lina Shah",
+            "runs": 42,
+            "balls": 31,
+            "fours": 4,
+            "sixes": 2,
+            "out": "out"
+          },
+          {
+            "name": "Dia Rao",
+            "runs": 35,
+            "balls": 27,
+            "fours": 3,
+            "sixes": 1,
+            "out": "out"
+          },
+          {
+            "name": "Riya Pal",
+            "runs": 7,
+            "balls": 8,
+            "fours": 0,
+            "sixes": 0,
+            "out": "out"
+          },
+          {
+            "name": "Noor Khan",
+            "runs": 20,
+            "balls": 15,
+            "fours": 2,
+            "sixes": 1,
+            "out": "out"
+          },
+          {
+            "name": "Ira Roy",
+            "runs": 16,
+            "balls": 13,
+            "fours": 1,
+            "sixes": 0,
+            "out": "not out"
+          },
+          {
+            "name": "Pia Sen",
+            "runs": 8,
+            "balls": 9,
+            "fours": 0,
+            "sixes": 0,
+            "out": "not out"
+          }
+        ],
+        "bowling": [
+          {
+            "name": "Anya Seth",
+            "overs": "4",
+            "wickets": 1,
+            "runs": 24,
+            "maidens": 0
+          },
+          {
+            "name": "Reva Paul",
+            "overs": "4",
+            "wickets": 1,
+            "runs": 34,
+            "maidens": 0
+          },
+          {
+            "name": "Alia Jain",
+            "overs": "4",
+            "wickets": 1,
+            "runs": 31,
+            "maidens": 0
+          },
+          {
+            "name": "Nisha Dev",
+            "overs": "4",
+            "wickets": 2,
+            "runs": 28,
+            "maidens": 0
+          },
+          {
+            "name": "Jia Malik",
+            "overs": "4",
+            "wickets": 0,
+            "runs": 31,
+            "maidens": 0
+          }
+        ],
+        "extras": {
+          "wides": 4,
+          "total": 4
+        }
+      },
+      {
+        "team": "City Strikers",
+        "runs": 150,
+        "wickets": 5,
+        "overs": "19",
+        "batting": [
+          {
+            "name": "Sana Shah",
+            "runs": 32,
+            "balls": 25,
+            "fours": 3,
+            "sixes": 1,
+            "out": "out"
+          },
+          {
+            "name": "Tara Nair",
+            "runs": 6,
+            "balls": 5,
+            "fours": 0,
+            "sixes": 0,
+            "out": "out"
+          },
+          {
+            "name": "Mira Bose",
+            "runs": 12,
+            "balls": 9,
+            "fours": 1,
+            "sixes": 0,
+            "out": "out"
+          },
+          {
+            "name": "Anya Seth",
+            "runs": 20,
+            "balls": 19,
+            "fours": 2,
+            "sixes": 1,
+            "out": "out"
+          },
+          {
+            "name": "Reva Paul",
+            "runs": 8,
+            "balls": 6,
+            "fours": 0,
+            "sixes": 0,
+            "out": "out"
+          },
+          {
+            "name": "Alia Jain",
+            "runs": 65,
+            "balls": 46,
+            "fours": 6,
+            "sixes": 3,
+            "out": "not out"
+          },
+          {
+            "name": "Nisha Dev",
+            "runs": 3,
+            "balls": 4,
+            "fours": 0,
+            "sixes": 0,
+            "out": "not out"
+          }
+        ],
+        "bowling": [
+          {
+            "name": "Riya Pal",
+            "overs": "4",
+            "wickets": 1,
+            "runs": 31,
+            "maidens": 0
+          },
+          {
+            "name": "Noor Khan",
+            "overs": "4",
+            "wickets": 2,
+            "runs": 22,
+            "maidens": 0
+          },
+          {
+            "name": "Ira Roy",
+            "overs": "4",
+            "wickets": 0,
+            "runs": 36,
+            "maidens": 0
+          },
+          {
+            "name": "Pia Sen",
+            "overs": "4",
+            "wickets": 1,
+            "runs": 30,
+            "maidens": 0
+          },
+          {
+            "name": "Nina Gill",
+            "overs": "3",
+            "wickets": 1,
+            "runs": 31,
+            "maidens": 0
+          }
+        ],
+        "extras": {
+          "wides": 4,
+          "total": 4
+        }
+      }
+    ]
+  },
+  "mode": "demo",
+  "objective": "Full match",
+  "question": "",
+  "facts": {
+    "I1T": "Valley Foxes scored 148/5 (20 overs).",
+    "I1B1": "Valley Foxes · Lina Shah led the batting with 42 runs from 31 balls.",
+    "I1W1": "Against Valley Foxes, Nisha Dev took 2 wickets for 28 runs.",
+    "I1L": "Against Valley Foxes, Anya Seth bowled 4 overs, a team high for this innings.",
+    "I2T": "City Strikers scored 150/5 (19 overs).",
+    "I2B1": "City Strikers · Alia Jain led the batting with 65 runs from 46 balls.",
+    "I2W1": "Against City Strikers, Noor Khan took 2 wickets for 22 runs.",
+    "I2L": "Against City Strikers, Riya Pal bowled 4 overs, a team high for this innings."
+  },
+  "results": [
+    {
+      "agent": "Performance",
+      "status": "simulated",
+      "seconds": 0.0,
+      "insight": {
+        "references": [
+          "I1B1",
+          "I2B1"
+        ],
+        "advice": "Compare the leading batters’ strike rates with their share of team runs before judging the value of each innings."
+      },
+      "note": ""
+    },
+    {
+      "agent": "Strategy",
+      "status": "simulated",
+      "seconds": 0.0,
+      "insight": {
+        "references": [
+          "I1T",
+          "I2T"
+        ],
+        "advice": "Review dot balls in the chase against the required rate. The scorecard alone cannot identify the turning point."
+      },
+      "note": ""
+    },
+    {
+      "agent": "Opponent",
+      "status": "simulated",
+      "seconds": 0.001,
+      "insight": {
+        "references": [
+          "I1W1",
+          "I2W1"
+        ],
+        "advice": "Review footage of the leading wicket taker to plan a response to the most effective deliveries."
+      },
+      "note": ""
+    },
+    {
+      "agent": "Selection",
+      "status": "simulated",
+      "seconds": 0.0,
+      "insight": {
+        "references": [
+          "I1B1",
+          "I2B1"
+        ],
+        "advice": "Compare the batting leaders across several matches before changing the order."
+      },
+      "note": ""
+    },
+    {
+      "agent": "Workload",
+      "status": "simulated",
+      "seconds": 0.0,
+      "insight": {
+        "references": [
+          "I1L",
+          "I2L"
+        ],
+        "advice": "Compare these bowling totals with recent match logs. Spell timing and player availability are unknown."
+      },
+      "note": ""
+    },
+    {
+      "agent": "Report",
+      "status": "simulated",
+      "seconds": 0.0,
+      "insight": {
+        "references": [
+          "I1T",
+          "I2T",
+          "I2B1",
+          "I2W1"
+        ],
+        "advice": "Alia Jain led the successful chase from lower in the batting order. Review whether a similar matchup would justify an earlier promotion."
+      },
+      "note": ""
+    }
+  ],
+  "plan_note": "Preset routing",
+  "status": "complete"
+}
